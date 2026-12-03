@@ -34,6 +34,7 @@ All three end up calling `processLead()` in `src/pipeline.js`.
 
 - New text → insert succeeds, continue.
 - Seen before → Postgres raises `23505`. We load the existing lead, increment `duplicate_hits`, append a `duplicate_submission` trace event and return it. No LLM call is made.
+- Seen before, but the first attempt only got the regex fallback and nobody has reviewed it → the lead is re-run in place (`reprocessing` trace event, response has `reprocessed: true`). A conditional `UPDATE … WHERE status = 'NEEDS_REVIEW'` lets only one concurrent copy claim it.
 
 Insert-first matters for CSVs. Two identical rows can be picked up by two workers at the same moment. With select-then-insert both would see "not found", and only the database constraint can break that tie.
 
@@ -44,15 +45,16 @@ Insert-first matters for CSVs. Two identical rows can be picked up by two worker
 ## 4. LLM extraction (`src/llm.js`)
 
 1. **Pacing.** A process-wide gate spaces calls 2.2 s apart, shared by every CSV worker and webhook request. A `429` pushes the gate back by `retry-after`.
-2. **Call.** Groq chat completions, `response_format: json_object`, temperature 0, 15 s timeout. The lead text is wrapped in `<lead>` tags, and the system prompt says to treat it as data.
-3. **Validate.** `JSON.parse`, then the Zod `llmExtractionSchema`. The schema turns `""`, `"N/A"` and `"null"` into real `null`, upper-cases enums, maps unknown enum values to `UNKNOWN`/`LOW`, and coerces `confidence_score` into 0–1.
-4. **Retry.**
+2. **Model.** Defaults to `openai/gpt-oss-120b`. On `404 model_not_found` the client calls `GET /models`, picks the first match from a preference list (skipping speech/guard models), retries once and reports the switch in `/api/health`. Reasoning models get a 2,000-token cap with `reasoning_effort: low`, since hidden reasoning counts toward the cap.
+3. **Call.** Groq chat completions, `response_format: json_object`, temperature 0, 15 s timeout. The lead text is wrapped in `<lead>` tags, and the system prompt says to treat it as data.
+4. **Validate.** `JSON.parse`, then the Zod `llmExtractionSchema`. The schema turns `""`, `"N/A"` and `"null"` into real `null`, upper-cases enums, maps unknown enum values to `UNKNOWN`/`LOW`, and coerces `confidence_score` into 0–1.
+5. **Retry.**
    - Bad JSON or a schema failure: retry with the validation error sent back to the model.
    - Timeout or 5xx: exponential backoff.
    - 401 or other 4xx: stop immediately.
    - At most 3 attempts.
-5. **Ground.** `groundExtraction()` drops any email, domain, contact name or budget that isn't literally in the raw text. If the model gives no domain, it's derived from a non-free email address. Everything dropped is listed in the trace as `dropped_as_ungrounded`.
-6. **Fallback.** If all attempts fail, `fallbackExtraction()` regexes out an email and domain and sets intent `UNKNOWN`, confidence 0. The lead keeps flowing and routing sends it to review.
+6. **Ground.** `groundExtraction()` drops any email, domain, contact name or budget that isn't literally in the raw text. If the model gives no domain, it's derived from a non-free email address. Everything dropped is listed in the trace as `dropped_as_ungrounded`.
+7. **Fallback.** If all attempts fail, `fallbackExtraction()` regexes out an email and domain and sets intent `UNKNOWN`, confidence 0. The lead keeps flowing and routing sends it to review.
 
 `missing_fields` is always recomputed in code from the five tracked fields.
 
@@ -133,4 +135,4 @@ On startup, any lead still in `PROCESSING` (a crash or redeploy mid-pipeline) is
 
 ## Tests
 
-`npm test` runs 30 `node:test` cases: every routing branch and the 0.75 boundary, schema coercion, grounding, LLM retry/fallback against a stubbed provider (malformed JSON → retry → success; missing keys → fallback; 401 → fail fast), CSV header and row isolation, the concurrency cap, the SSRF blocklist (including the IPv4-mapped regression), and CSV export escaping.
+`npm test` runs 32 `node:test` cases: every routing branch and the 0.75 boundary, schema coercion, grounding, LLM retry/fallback against a stubbed provider (malformed JSON → retry → success; missing keys → fallback; 401 → fail fast; retired model → switch), CSV header and row isolation, the concurrency cap, the SSRF blocklist (including the IPv4-mapped regression), and CSV export escaping.

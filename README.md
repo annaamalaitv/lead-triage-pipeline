@@ -2,8 +2,8 @@
 
 Takes messy inbound leads (emails, DMs, form dumps, call transcripts), pulls structured fields out with an LLM, checks them against live DNS and the company's website, and routes each lead with plain deterministic rules to **AUTO_QUALIFIED**, **NEEDS_REVIEW** or **REJECTED**. Qualified or manually approved leads are POSTed to a webhook you configure.
 
-- **Live app:** https://YOUR-APP.onrender.com
-- **Ingest endpoint:** `POST https://YOUR-APP.onrender.com/api/ingest`
+- **Live app:** https://lead-triage-plf5.onrender.com
+- **Ingest endpoint:** `POST https://lead-triage-plf5.onrender.com/api/ingest`
 - Design notes: [DECISIONS.md](DECISIONS.md) · Full walkthrough: [PIPELINE.md](PIPELINE.md)
 
 > Free tier: the first request after ~15 min idle takes about 30–50 s while Render wakes the service. Hit `/api/health` first if you're scripting.
@@ -11,7 +11,7 @@ Takes messy inbound leads (emails, DMs, form dumps, call transcripts), pulls str
 ## Try it
 
 ```bash
-curl -X POST https://YOUR-APP.onrender.com/api/ingest \
+curl -X POST https://lead-triage-plf5.onrender.com/api/ingest \
   -H "Content-Type: application/json" \
   -d '{"source":"email","raw_text":"Hey team, I am Rohan from Acme Logistics (rohan@acmelogistics.io). Looking to automate our invoice processing ASAP. Budget around $8k, need something live next month."}'
 ```
@@ -21,15 +21,15 @@ Returns `201` with the lead, or `200` with `"duplicate": true` if that exact tex
 Bad-input examples:
 
 ```bash
-curl -X POST https://YOUR-APP.onrender.com/api/ingest -H "Content-Type: application/json" -d '{"source":"email"}'
-curl -X POST https://YOUR-APP.onrender.com/api/ingest -H "Content-Type: application/json" -d '{"raw_text": 42}'
+curl -X POST https://lead-triage-plf5.onrender.com/api/ingest -H "Content-Type: application/json" -d '{"source":"email"}'
+curl -X POST https://lead-triage-plf5.onrender.com/api/ingest -H "Content-Type: application/json" -d '{"raw_text": 42}'
 ```
 
 Bulk upload is in the UI (the **Bulk CSV** tab). A sample file with deliberately broken rows is at [`samples/sample_leads.csv`](samples/sample_leads.csv). You can also upload with curl:
 
 ```bash
-curl -F "file=@samples/sample_leads.csv" https://YOUR-APP.onrender.com/api/batches
-# then poll: curl https://YOUR-APP.onrender.com/api/batches/<batch_id>
+curl -F "file=@samples/sample_leads.csv" https://lead-triage-plf5.onrender.com/api/batches
+# then poll: curl https://lead-triage-plf5.onrender.com/api/batches/<batch_id>
 ```
 
 ## API
@@ -52,11 +52,11 @@ curl -F "file=@samples/sample_leads.csv" https://YOUR-APP.onrender.com/api/batch
 ## Stack
 
 - **Node 20 + Express.** One service serves both the API and the static dashboard, which means one deploy and no CORS setup between frontend and backend.
-- **Groq** (`openai/gpt-oss-120b`, JSON mode) for extraction. Any OpenAI-compatible endpoint works via `LLM_BASE_URL`.
+- **Groq** (`openai/gpt-oss-120b`, JSON mode) for extraction. If the configured model is retired, the client picks the best available one from Groq's model list (see `/api/health`). Any OpenAI-compatible endpoint works via `LLM_BASE_URL`.
 - **Zod** validates every model response.
-- **PostgreSQL** (Neon free tier) for leads, webhook deliveries, batches and settings. With no `DATABASE_URL` it falls back to `pg-mem`, an in-process Postgres emulator, so it runs locally with zero setup.
+- **PostgreSQL** (Render free Postgres, provisioned by the blueprint) for leads, webhook deliveries, batches and settings. With no `DATABASE_URL` it falls back to `pg-mem`, an in-process Postgres emulator, so it runs locally with zero setup.
 - **Vanilla JS** dashboard with no build step.
-- Hosted on **Render** (free web service), with the database on **Neon**.
+- Hosted on **Render**: free web service + free Postgres, both from `render.yaml`.
 
 ## Run locally
 
@@ -69,9 +69,11 @@ npm test
 
 Without `GROQ_API_KEY` the app still runs, but every lead goes through the regex fallback and lands in NEEDS_REVIEW. The header badge shows when that's happening.
 
-## Deploy (Render + Neon)
+## Deploy (Render)
 
-1. Create a free Postgres database on [Neon](https://neon.tech) and copy the connection string.
-2. Create a free API key at [console.groq.com](https://console.groq.com/keys).
-3. On Render: **New → Blueprint**, pick this repo. It reads `render.yaml`. Paste `GROQ_API_KEY` and `DATABASE_URL` when asked.
-4. Tables are created on first boot.
+1. Create a free API key at [console.groq.com](https://console.groq.com/keys).
+2. On Render: **New → Blueprint**, then either connect GitHub or paste this repo's public URL. It reads `render.yaml`, which creates the web service and a free Postgres and wires `DATABASE_URL` automatically.
+3. Paste `GROQ_API_KEY` when asked and deploy. Tables are created on first boot.
+4. Connected as a public URL, the repo won't auto-deploy: use **Manual Deploy → Deploy latest commit** after pushing.
+
+Render's free Postgres expires after 30 days. For anything longer, use Neon: delete the `databases` block and set `DATABASE_URL` yourself.
