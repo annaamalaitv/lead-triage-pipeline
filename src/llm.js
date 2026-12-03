@@ -84,6 +84,21 @@ async function switchModel(failed) {
   return next;
 }
 
+// gpt-oss is a reasoning model: its hidden reasoning tokens count against the
+// output cap. With a 500-token cap it sometimes ran out mid-JSON on tricky inputs
+// (Groq then returns json_validate_failed), so give it room and keep effort low.
+export function requestBody(model, messages) {
+  const reasoning = /gpt-oss/.test(model);
+  return {
+    model,
+    temperature: 0,
+    max_tokens: reasoning ? 2000 : 600,
+    ...(reasoning ? { reasoning_effort: 'low' } : {}),
+    response_format: { type: 'json_object' },
+    messages,
+  };
+}
+
 async function callModel(messages, allowSwitch = true) {
   await waitForSlot();
   const controller = new AbortController();
@@ -97,13 +112,7 @@ async function callModel(messages, allowSwitch = true) {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.llm.apiKey}`,
       },
-      body: JSON.stringify({
-        model: activeModel || config.llm.model,
-        temperature: 0,
-        max_tokens: 500,
-        response_format: { type: 'json_object' },
-        messages,
-      }),
+      body: JSON.stringify(requestBody(activeModel || config.llm.model, messages)),
     });
   } catch (err) {
     const timedOut = err.name === 'AbortError';
@@ -130,7 +139,9 @@ async function callModel(messages, allowSwitch = true) {
     }
     // Groq returns 400 json_validate_failed when the model produced broken JSON.
     if (res.status === 400 && body.includes('json_validate_failed')) {
-      throw new LlmError('Model produced invalid JSON', { retryable: true, kind: 'bad_json' });
+      let sample = '';
+      try { sample = String(JSON.parse(body)?.error?.failed_generation || '').slice(0, 160); } catch { /* ignore */ }
+      throw new LlmError(`Model produced invalid JSON${sample ? `: ${sample}` : ''}`, { retryable: true, kind: 'bad_json' });
     }
     throw new LlmError(`LLM request failed ${res.status}: ${body.slice(0, 200)}`, { kind: 'http' });
   }

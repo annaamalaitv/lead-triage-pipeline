@@ -123,3 +123,12 @@ test('a retired model (404 model_not_found) switches to an available one and suc
   assert.deepEqual(seen, [config.llm.model, 'openai/gpt-oss-20b']);
   assert.match(getActiveModel().note, /switched to openai\/gpt-oss-20b/);
 });
+
+test('reasoning models get a larger token budget and low effort', async () => {
+  const { requestBody } = await import('../src/llm.js');
+  const a = requestBody('openai/gpt-oss-120b', []);
+  assert.equal(a.max_tokens, 2000);
+  assert.equal(a.reasoning_effort, 'low');
+  const b = requestBody('llama-3.1-8b-instant', []);
+  assert.equal(b.reasoning_effort, undefined);
+});
