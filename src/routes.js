@@ -170,8 +170,8 @@ router.post('/leads/:id/approve', async (req, res, next) => {
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
     if (lead.status !== STATUS.NEEDS_REVIEW) return res.status(409).json({ error: `Only NEEDS_REVIEW leads can be approved (this one is ${lead.status})` });
     const trace = [...lead.trace, { step: 'review_decision', at: new Date().toISOString(), decision: 'APPROVED', previous_status: lead.status }];
-    await query('UPDATE leads SET status = $2, trace = $3, updated_at = now() WHERE id = $1',
-      [lead.lead_id, STATUS.APPROVED, JSON.stringify(trace)]);
+    await query('UPDATE leads SET status = $2, trace = $3, routing_reason = $4, updated_at = now() WHERE id = $1',
+      [lead.lead_id, STATUS.APPROVED, JSON.stringify(trace), `Approved by reviewer. (Was: ${lead.routing_reason})`]);
     const updated = await sendWebhookAndTrace(await getLead(lead.lead_id), 'manual_approval');
     res.json({ ...updated, deliveries: await listDeliveries(lead.lead_id) });
   } catch (err) { next(err); }

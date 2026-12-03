@@ -1,1 +1,120 @@
-<!doctype html><title>x</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lead Triage</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Lead Triage</h1>
+      <span id="health" class="pill muted">checking…</span>
+    </div>
+    <form id="settings-form" class="webhook-form" autocomplete="off">
+      <label for="webhook-url">Outbound webhook</label>
+      <input id="webhook-url" type="url" placeholder="https://webhook.site/your-id" spellcheck="false">
+      <button type="submit" class="btn">Save</button>
+      <span id="settings-msg" class="hint"></span>
+    </form>
+  </header>
+
+  <main>
+    <section class="card intake">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="single" role="tab">Paste a lead</button>
+        <button class="tab" data-tab="bulk" role="tab">Bulk CSV</button>
+      </div>
+
+      <div class="tab-panel" id="tab-single">
+        <div class="presets">
+          <span class="hint">Try:</span>
+          <button type="button" class="chip" data-preset="0">Messy but legit</button>
+          <button type="button" class="chip" data-preset="1">Gmail, vague</button>
+          <button type="button" class="chip" data-preset="2">Spam</button>
+          <button type="button" class="chip" data-preset="3">Support, no email</button>
+        </div>
+        <form id="single-form">
+          <div class="row">
+            <label for="source">Source</label>
+            <select id="source">
+              <option value="email">email</option>
+              <option value="form">form</option>
+              <option value="dm">dm</option>
+              <option value="transcript">transcript</option>
+            </select>
+          </div>
+          <textarea id="raw-text" rows="6" maxlength="10000" placeholder="Paste an email, DM, form submission or call transcript…" required></textarea>
+          <div class="row">
+            <button type="submit" class="btn primary" id="single-submit">Run pipeline</button>
+            <span id="single-msg" class="hint"></span>
+          </div>
+        </form>
+        <div id="single-result" class="result hidden"></div>
+      </div>
+
+      <div class="tab-panel hidden" id="tab-bulk">
+        <p class="hint">CSV with columns <code>source</code>, <code>raw_text</code> and optional <code>external_id</code>. Max 200 rows / 1 MB.
+          <a href="sample_leads.csv" download>Download a sample</a> (includes broken rows on purpose).</p>
+        <form id="bulk-form">
+          <input type="file" id="csv-file" accept=".csv,text/csv" required>
+          <button type="submit" class="btn primary" id="bulk-submit">Upload &amp; process</button>
+          <span id="bulk-msg" class="hint"></span>
+        </form>
+        <div id="batch" class="hidden">
+          <div class="progress"><div id="batch-bar"></div></div>
+          <p id="batch-summary" class="hint"></p>
+          <div class="table-wrap">
+            <table class="compact">
+              <thead><tr><th>Row</th><th>External ID</th><th>Row state</th><th>Lead status</th><th>Detail</th></tr></thead>
+              <tbody id="batch-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card leads">
+      <div class="leads-head">
+        <div class="filters" id="filters">
+          <button class="filter active" data-filter="all">All <span></span></button>
+          <button class="filter" data-filter="auto_qualified">Auto-Qualified <span></span></button>
+          <button class="filter" data-filter="needs_review">Needs Review <span></span></button>
+          <button class="filter" data-filter="approved">Approved <span></span></button>
+          <button class="filter" data-filter="rejected">Rejected <span></span></button>
+        </div>
+        <div class="leads-tools">
+          <input id="search" type="search" placeholder="Search name, email, company, text">
+          <a id="export" class="btn" href="/api/leads/export.csv?status=all">Export CSV</a>
+          <button id="refresh" class="btn" title="Refresh">↻</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="leads-table">
+          <thead>
+            <tr><th>Received</th><th>Contact</th><th>Intent</th><th>Status</th><th>Why</th></tr>
+          </thead>
+          <tbody id="leads-body"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <aside id="drawer" class="drawer hidden" aria-hidden="true">
+    <div class="drawer-inner">
+      <div class="drawer-head">
+        <div>
+          <div id="d-id" class="mono hint"></div>
+          <h2 id="d-title"></h2>
+        </div>
+        <button id="d-close" class="btn" aria-label="Close">✕</button>
+      </div>
+      <div id="d-body"></div>
+    </div>
+  </aside>
+  <div id="scrim" class="scrim hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
