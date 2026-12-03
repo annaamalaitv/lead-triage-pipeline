@@ -54,7 +54,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // If the configured model 404s, ask the provider what it has and switch to the
 // best match instead of failing every lead until someone redeploys.
 const PREFERRED_MODELS = [
-  'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+  'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b',
   'meta-llama/llama-4-maverick-17b-128e-instruct', 'meta-llama/llama-4-scout-17b-16e-instruct',
   'qwen/qwen3-32b', 'llama-3.1-8b-instant',
 ];

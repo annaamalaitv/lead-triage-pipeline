@@ -52,7 +52,7 @@ curl -F "file=@samples/sample_leads.csv" https://YOUR-APP.onrender.com/api/batch
 ## Stack
 
 - **Node 20 + Express.** One service serves both the API and the static dashboard, which means one deploy and no CORS setup between frontend and backend.
-- **Groq** (`llama-3.3-70b-versatile`, JSON mode) for extraction. Any OpenAI-compatible endpoint works via `LLM_BASE_URL`.
+- **Groq** (`openai/gpt-oss-120b`, JSON mode) for extraction. Any OpenAI-compatible endpoint works via `LLM_BASE_URL`.
 - **Zod** validates every model response.
 - **PostgreSQL** (Neon free tier) for leads, webhook deliveries, batches and settings. With no `DATABASE_URL` it falls back to `pg-mem`, an in-process Postgres emulator, so it runs locally with zero setup.
 - **Vanilla JS** dashboard with no build step.

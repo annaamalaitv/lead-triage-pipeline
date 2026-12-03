@@ -11,10 +11,10 @@ export const config = {
 
   llm: {
     apiKey: process.env.GROQ_API_KEY || '',
-    model: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    model: process.env.GROQ_MODEL || 'openai/gpt-oss-120b',
     baseUrl: process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1',
     timeoutMs: num(process.env.LLM_TIMEOUT_MS, 15000),
-    // Groq free tier is ~30 req/min for the 70b model. 2.2s spacing keeps us under it
+    // Groq free tier is ~30 req/min per model. 2.2s spacing keeps us under it
     // even when a CSV and the webhook are being hit at the same time.
     minIntervalMs: num(process.env.LLM_MIN_INTERVAL_MS, 2200),
   },

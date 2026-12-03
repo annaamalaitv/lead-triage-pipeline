@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { query, rowToLead } from './db.js';
+import { config } from './config.js';
 import { SOURCES, computeMissing } from './schema.js';
 import { extractLead } from './llm.js';
 import { enrichLead } from './enrich.js';
@@ -34,8 +35,8 @@ export async function getLead(id) {
  */
 export async function processLead({ source, rawText, externalId = null, channel, batchId = null }) {
   const hash = contentHash(rawText);
-  const id = newId();
-  const trace = [{ step: 'received', at: now(), channel, source_given: source ?? null, chars: rawText.length }];
+  let id = newId();
+  let trace = [{ step: 'received', at: now(), channel, source_given: source ?? null, chars: rawText.length }];
   const src = normalizeSource(source);
 
   // Claim the hash first. If the insert hits the unique index, someone already sent
@@ -52,11 +53,38 @@ export async function processLead({ source, rawText, externalId = null, channel,
     if (err.code !== '23505') throw err;
     const { rows } = await query('SELECT * FROM leads WHERE content_hash = $1', [hash]);
     const existing = rowToLead(rows[0]);
+
+    // Exception: if the first attempt only got the regex fallback (LLM was down or
+    // misconfigured) and nobody has reviewed it yet, a resubmission is a chance to
+    // do it properly. The conditional UPDATE means only one concurrent copy wins.
+    if (shouldReprocess(existing)) {
+      const claim = await query(
+        "UPDATE leads SET status = 'PROCESSING', updated_at = now() WHERE id = $1 AND status = 'NEEDS_REVIEW'", [existing.lead_id]
+      );
+      if (claim.rowCount === 1) {
+        id = existing.lead_id;
+        trace = [...existing.trace, { step: 'reprocessing', at: now(), channel, reason: 'previous extraction used regex fallback' }];
+        await query('UPDATE leads SET duplicate_hits = duplicate_hits + 1 WHERE id = $1', [id]);
+        return runPipeline(id, rawText, trace, { reprocessed: true });
+      }
+    }
+
     const dupTrace = [...existing.trace, { step: 'duplicate_submission', at: now(), channel, external_id: externalId }];
     await query('UPDATE leads SET duplicate_hits = duplicate_hits + 1, trace = $2 WHERE id = $1', [existing.lead_id, JSON.stringify(dupTrace)]);
     return { lead: { ...existing, duplicate_hits: existing.duplicate_hits + 1, trace: dupTrace }, duplicate: true };
   }
 
+  return runPipeline(id, rawText, trace);
+}
+
+function shouldReprocess(lead) {
+  if (!config.llm.apiKey || lead.status !== STATUS.NEEDS_REVIEW) return false;
+  if (lead.trace.some((t) => t.step === 'review_edit' || t.step === 'review_decision')) return false;
+  const lastExtraction = [...lead.trace].reverse().find((t) => t.step === 'extraction');
+  return lastExtraction?.method === 'fallback';
+}
+
+async function runPipeline(id, rawText, trace, { reprocessed = false } = {}) {
   let extracted;
   let enrichment;
   let routing;
@@ -121,7 +149,7 @@ export async function processLead({ source, rawText, externalId = null, channel,
   if (lead.status === STATUS.AUTO_QUALIFIED) {
     lead = await sendWebhookAndTrace(lead, 'auto_qualified');
   }
-  return { lead, duplicate: false };
+  return { lead, duplicate: false, reprocessed };
 }
 
 export async function sendWebhookAndTrace(lead, trigger) {

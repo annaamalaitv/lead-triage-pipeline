@@ -49,8 +49,8 @@ router.post('/ingest', ingestLimiter, async (req, res, next) => {
       return res.status(400).json({ error: `raw_text must be at most ${config.maxRawTextLength} characters`, field: 'raw_text' });
     }
     const channel = req.get('X-Lead-Channel') === 'ui' ? 'ui' : 'webhook';
-    const { lead, duplicate } = await processLead({ source, rawText: raw_text, externalId: external_id, channel });
-    res.status(duplicate ? 200 : 201).json({ ...ingestResponse(lead), duplicate });
+    const { lead, duplicate, reprocessed } = await processLead({ source, rawText: raw_text, externalId: external_id, channel });
+    res.status(duplicate || reprocessed ? 200 : 201).json({ ...ingestResponse(lead), duplicate, ...(reprocessed ? { reprocessed: true } : {}) });
   } catch (err) {
     next(err);
   }

@@ -121,7 +121,7 @@ On startup, any lead still in `PROCESSING` (a crash or redeploy mid-pipeline) is
 ```json
 [
   {"step":"received","at":"…","channel":"webhook","source_given":"email","chars":214},
-  {"step":"extraction","at":"…","ms":812,"method":"llm","model":"llama-3.3-70b-versatile",
+  {"step":"extraction","at":"…","ms":812,"method":"llm","model":"openai/gpt-oss-120b",
    "attempts":[{"attempt":1,"ok":true,"ms":810}],"dropped_as_ungrounded":[]},
   {"step":"enrichment","at":"…","ms":420,"mx":{"domain":"northstar.ai","records":["…"]},
    "website":{"domain":"northstar.ai","final_url":"https://northstar.ai/"},"errors":[]},
