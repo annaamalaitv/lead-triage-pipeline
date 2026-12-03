@@ -49,7 +49,42 @@ function pushBackAll(ms) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function callModel(messages) {
+// --- model selection -------------------------------------------------------
+// Providers retire models (Groq dropped the default one between build and deploy).
+// If the configured model 404s, ask the provider what it has and switch to the
+// best match instead of failing every lead until someone redeploys.
+const PREFERRED_MODELS = [
+  'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b',
+  'meta-llama/llama-4-maverick-17b-128e-instruct', 'meta-llama/llama-4-scout-17b-16e-instruct',
+  'qwen/qwen3-32b', 'llama-3.1-8b-instant',
+];
+let activeModel = null;
+let modelSwitchNote = null;
+export function getActiveModel() {
+  return { model: activeModel || config.llm.model, note: modelSwitchNote };
+}
+
+export function pickModel(available) {
+  const ids = available.map((m) => m.id);
+  const preferred = PREFERRED_MODELS.find((id) => ids.includes(id));
+  if (preferred) return preferred;
+  // Anything chat-capable: skip speech, guard/safety and tts models.
+  return ids.find((id) => !/whisper|guard|tts|prompt-guard|distil|playai|orpheus|compound/i.test(id)) || null;
+}
+
+async function switchModel(failed) {
+  const res = await fetch(`${config.llm.baseUrl}/models`, { headers: { Authorization: `Bearer ${config.llm.apiKey}` } });
+  if (!res.ok) throw new LlmError(`Model ${failed} unavailable and listing models failed (${res.status})`, { kind: 'http' });
+  const { data = [] } = await res.json();
+  const next = pickModel(data.filter((m) => m.id !== failed && m.active !== false));
+  if (!next) throw new LlmError(`Model ${failed} unavailable and no replacement found`, { kind: 'http' });
+  activeModel = next;
+  modelSwitchNote = `${failed} not available, switched to ${next}`;
+  console.warn(`[llm] ${modelSwitchNote}`);
+  return next;
+}
+
+async function callModel(messages, allowSwitch = true) {
   await waitForSlot();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.llm.timeoutMs);
@@ -63,7 +98,7 @@ async function callModel(messages) {
         Authorization: `Bearer ${config.llm.apiKey}`,
       },
       body: JSON.stringify({
-        model: config.llm.model,
+        model: activeModel || config.llm.model,
         temperature: 0,
         max_tokens: 500,
         response_format: { type: 'json_object' },
@@ -89,6 +124,10 @@ async function callModel(messages) {
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
+    if (res.status === 404 && body.includes('model_not_found') && allowSwitch) {
+      await switchModel(activeModel || config.llm.model);
+      return callModel(messages, false);
+    }
     // Groq returns 400 json_validate_failed when the model produced broken JSON.
     if (res.status === 400 && body.includes('json_validate_failed')) {
       throw new LlmError('Model produced invalid JSON', { retryable: true, kind: 'bad_json' });
@@ -207,7 +246,7 @@ export async function extractLead(rawText) {
       const { data: grounded, dropped } = groundExtraction(data, rawText);
       grounded.missing_fields = computeMissing(grounded);
       attempts.push({ attempt: i, ok: true, ms: Date.now() - started });
-      return { method: 'llm', model: config.llm.model, extracted: grounded, attempts, dropped };
+      return { method: 'llm', model: activeModel || config.llm.model, extracted: grounded, attempts, dropped };
     } catch (err) {
       attempts.push({ attempt: i, ok: false, ms: Date.now() - started, kind: err.kind, error: err.message });
       if (!err.retryable || i === MAX_ATTEMPTS) break;

@@ -102,3 +102,24 @@ test('a non-retryable 401 falls back immediately', async () => {
   assert.equal(n, 1);
   assert.equal(r.method, 'fallback');
 });
+
+test('a retired model (404 model_not_found) switches to an available one and succeeds', async () => {
+  const { getActiveModel } = await import('../src/llm.js');
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith('/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'whisper-large-v3' }, { id: 'openai/gpt-oss-20b' }] }), { status: 200 });
+    }
+    const model = JSON.parse(init.body).model;
+    seen.push(model);
+    if (model === config.llm.model) {
+      return new Response('{"error":{"code":"model_not_found"}}', { status: 404 });
+    }
+    return reply(good);
+  };
+  const r = await extractLead(text + ' (model switch)');
+  assert.equal(r.method, 'llm');
+  assert.equal(r.model, 'openai/gpt-oss-20b');
+  assert.deepEqual(seen, [config.llm.model, 'openai/gpt-oss-20b']);
+  assert.match(getActiveModel().note, /switched to openai\/gpt-oss-20b/);
+});
