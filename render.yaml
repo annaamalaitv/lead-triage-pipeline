@@ -1,5 +1,7 @@
 # One-click deploy: Render dashboard -> New -> Blueprint -> pick this repo.
-# You'll be prompted for the two secrets below.
+# Creates the web service plus a free Postgres and wires DATABASE_URL automatically.
+# The only thing you're asked for is GROQ_API_KEY.
+# (To use Neon instead, delete the databases block and set DATABASE_URL by hand.)
 services:
   - type: web
     name: lead-triage
@@ -13,7 +15,15 @@ services:
         value: "20"
       - key: GROQ_API_KEY
         sync: false
-      - key: DATABASE_URL
-        sync: false
       - key: GROQ_MODEL
         value: llama-3.3-70b-versatile
+      - key: DATABASE_URL
+        fromDatabase:
+          name: lead-triage-db
+          property: connectionString
+
+databases:
+  - name: lead-triage-db
+    plan: free
+    databaseName: leads
+    user: leads

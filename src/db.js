@@ -66,7 +66,12 @@ export let usingMemoryDb = false;
 
 export async function initDb() {
   if (config.databaseUrl) {
-    const needsSsl = !/localhost|127\.0\.0\.1/.test(config.databaseUrl);
+    // Hosted DBs (Neon, Supabase, Render external URLs) want TLS. Render's *internal*
+    // URL uses a dot-less host like "dpg-abc123-a" and doesn't speak TLS, so skip it there.
+    let host = '';
+    try { host = new URL(config.databaseUrl).hostname; } catch { /* let pg report it */ }
+    const needsSsl = host.includes('.') && !/^(localhost|127\.0\.0\.1)$/.test(host)
+      && !/sslmode=disable/.test(config.databaseUrl);
     pool = new pg.Pool({
       connectionString: config.databaseUrl,
       ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
